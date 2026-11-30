@@ -1,0 +1,205 @@
+"""
+ESCAPE DEL LABERINTO — Proyecto Final IA
+Interfaz: ASCII Art + lectura de teclas sin Enter
+"""
+
+import sys
+import os
+
+# --- Importar módulos de IA ---
+from nivel1 import obtener_siguiente_paso_a_estrella, sucesor_fn
+from nivel2 import obtener_movimiento_minimax
+from nivel3 import turno_agente_nivel3
+
+# ============================================================
+# CONFIGURACIÓN
+# ============================================================
+ANCHO, ALTO = 10, 10
+META = (10, 10)
+INICIO = (1, 1)
+
+escenarios = {
+    1: {"pos_agente": (8, 10),
+        "muros": {(5,10),(6,9),(3,8),(7,7),(4,6),(6,5),(7,5),
+                  (3,4),(4,4),(7,3),(4,2),(7,2),(4,1)}},
+    2: {"pos_agente": (7, 10),
+        "muros": {(2,9),(3,9),(7,9),(4,8),(7,8),(2,7),(4,7),
+                  (2,6),(6,6),(7,6),(4,5),(1,4),(2,4),(4,4),
+                  (6,4),(7,4),(8,4),(4,3),(2,2),(3,2),(6,2),
+                  (9,2),(6,1)}},
+    3: {"pos_agente": (8, 9),
+        "muros": {(7,10),(7,9),(5,8),(7,7),(4,6),(6,5),
+                  (2,4),(3,4),(6,4),(6,3),(3,2),(4,2)}}
+}
+
+# ============================================================
+# COLORES ANSI (256-color)
+# ============================================================
+class C:
+    RESET   = "\033[0m"
+    BOLD    = "\033[1m"
+    BG_DARK = "\033[48;5;235m"
+    BG_MURO = "\033[48;5;236m"
+    BG_META = "\033[48;5;42m"
+    BG_JUG  = "\033[48;5;33m"
+    BG_AGE  = "\033[48;5;196m"
+    BG_CAP  = "\033[48;5;201m"
+    FG_W    = "\033[38;5;255m"
+    FG_G    = "\033[38;5;250m"
+    FG_D    = "\033[38;5;245m"
+    FG_RED  = "\033[38;5;196m"
+    FG_GRN  = "\033[38;5;42m"
+
+# ============================================================
+# LECTURA DE TECLAS (sin Enter)
+# ============================================================
+def leer_tecla():
+    """Lee una tecla individual sin presionar Enter."""
+    if os.name == 'nt':  # Windows
+        import msvcrt
+        tecla = msvcrt.getwch()
+        if tecla in ('\x00', '\xe0'):
+            tecla = msvcrt.getwch().lower()
+            return {'h': 'up', 'p': 'down', 'k': 'left', 'm': 'right'}.get(tecla, '')
+        return tecla.lower()
+    else:  # Linux / macOS
+        import termios
+        import tty
+        fd = sys.stdin.fileno()
+        old = termios.tcgetattr(fd)
+        try:
+            tty.setraw(fd)
+            tecla = sys.stdin.read(1)
+            if tecla == '\x1b':
+                sys.stdin.read(2)
+                return ''  # flechas → ignorar (ya se mapean abajo)
+            return tecla.lower()
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+
+# ============================================================
+# DIBUJO ASCII
+# ============================================================
+def limpiar():
+    os.system("cls" if os.name == "nt" else "clear")
+
+
+def dibujar_tablero(pos_j, pos_a, muros, nivel, turno):
+    top = "  ╔" + "═" * 3 + "╤".join("═" * 3 for _ in range(ANCHO - 1)) + "═" * 3 + "╗"
+    bot = "  ╚" + "═" * 3 + "╧".join("═" * 3 for _ in range(ANCHO - 1)) + "═" * 3 + "╝"
+
+    print(f"\n{C.FG_D}{top}{C.RESET}")
+
+    for y in range(ALTO, 0, -1):
+        fila = ""
+        for x in range(1, ANCHO + 1):
+            pos = (x, y)
+            if pos == pos_j and pos == pos_a:
+                fila += f"{C.BG_CAP}{C.FG_W} X {C.RESET}"
+            elif pos == pos_j:
+                fila += f"{C.BG_JUG}{C.FG_W} P {C.RESET}"
+            elif pos == pos_a:
+                fila += f"{C.BG_AGE}{C.FG_W} G {C.RESET}"
+            elif pos == META:
+                fila += f"{C.BG_META}{C.FG_W} E {C.RESET}"
+            elif pos in muros:
+                fila += f"{C.BG_MURO}{C.FG_D} ▓ {C.RESET}"
+            else:
+                fila += f"{C.BG_DARK}{C.FG_D} · {C.RESET}"
+        print(f"{C.FG_D}  ║{fila}║{C.RESET}")
+
+    print(f"{C.FG_D}{bot}{C.RESET}")
+    print(f"\n  {C.BOLD}{C.FG_W}NIVEL {nivel}/3{C.RESET}  "
+          f"{C.FG_D}Turno {turno}{C.RESET}  "
+          f"{C.FG_G}[W/A/S/D]{C.RESET}  {C.FG_RED}[Q=Salir]{C.RESET}")
+
+
+# ============================================================
+# LÓGICA DE JUEGO
+# ============================================================
+MOV = {'w': (0,1), 's': (0,-1), 'a': (-1,0), 'd': (1,0),
+       'up': (0,1), 'down': (0,-1), 'left': (-1,0), 'right': (1,0)}
+
+
+def obtener_movimiento(pos, muros):
+    """Espera una tecla WASD y devuelve la nueva posición."""
+    while True:
+        key = leer_tecla()
+        if key in ('q', '\x03'):
+            sys.exit(0)
+        if key in MOV:
+            nx, ny = pos[0] + MOV[key][0], pos[1] + MOV[key][1]
+            if 1 <= nx <= ANCHO and 1 <= ny <= ALTO and (nx, ny) not in muros:
+                return (nx, ny)
+
+
+def mover_agente(nivel, pos_a, pos_j, muros, idx_pat):
+    problema = {
+        "ancho": ANCHO, "alto": ALTO, "muros": muros,
+        "funcion_sucesora": lambda e: sucesor_fn(e, muros),
+        "costo_accion": lambda e, a, es: 1
+    }
+    if nivel == 1:
+        return obtener_siguiente_paso_a_estrella(problema, pos_a, pos_j), idx_pat
+    elif nivel == 2:
+        return obtener_movimiento_minimax(
+            {"pos_agente": pos_a, "pos_jugador": pos_j},
+            problema, profundidad_max=4
+        ), idx_pat
+    else:
+        pa, idx = turno_agente_nivel3(pos_a, idx_pat, pos_j, muros)
+        return pa, idx
+
+
+def jugar():
+    limpiar()
+    print(f"\n  {C.BOLD}{C.FG_W}╔══════════════════════════════════════╗{C.RESET}")
+    print(f"  {C.BOLD}{C.FG_W}║   ESCAPE DEL LABERINTO — IA-PF     ║{C.RESET}")
+    print(f"  {C.BOLD}{C.FG_W}╚══════════════════════════════════════╝{C.RESET}\n")
+
+    for nivel in [1, 2, 3]:
+        cfg = escenarios[nivel]
+        pos_j, pos_a = INICIO, cfg["pos_agente"]
+        muros = cfg["muros"]
+        idx_pat = 0
+        turno = 1
+
+        while True:
+            limpiar()
+            dibujar_tablero(pos_j, pos_a, muros, nivel, turno)
+
+            # --- Turno jugador ---
+            pos_j = obtener_movimiento(pos_j, muros)
+
+            if pos_j == META:
+                limpiar()
+                dibujar_tablero(pos_j, pos_a, muros, nivel, turno)
+                print(f"\n  {C.BOLD}{C.FG_GRN}  ✓ ¡Nivel {nivel} superado!{C.RESET}\n")
+                break
+
+            if pos_j == pos_a:
+                limpiar()
+                dibujar_tablero(pos_j, pos_a, muros, nivel, turno)
+                print(f"\n  {C.BOLD}{C.FG_RED}  ✗ CAPTURADO — Nivel {nivel}{C.RESET}")
+                print(f"  {C.FG_D}  Reinicia desde el Nivel 1.{C.RESET}\n")
+                return
+
+            # --- Turno agente ---
+            pos_a, idx_pat = mover_agente(nivel, pos_a, pos_j, muros, idx_pat)
+
+            if pos_a == pos_j:
+                limpiar()
+                dibujar_tablero(pos_j, pos_a, muros, nivel, turno)
+                print(f"\n  {C.BOLD}{C.FG_RED}  ✗ CAPTURADO — Nivel {nivel}{C.RESET}")
+                print(f"  {C.FG_D}  Reinicia desde el Nivel 1.{C.RESET}\n")
+                return
+
+            turno += 1
+
+    limpiar()
+    print(f"\n  {C.BOLD}{C.FG_GRN}  ★ ¡VICTORIA TOTAL! 3/3 niveles!{C.RESET}\n")
+
+
+if __name__ == "__main__":
+    jugar()   
