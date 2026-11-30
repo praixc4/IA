@@ -1,0 +1,18 @@
+#Opción A — Sin reacción (la más limpia)
+El agente solo patrulla y captura si el jugador está adyacente:
+def turno_agente_nivel3(pos_agente, idx_patrulla, pos_jugador, muros,
+                        estado="PATRULLA"):
+    """
+    Patrulla pura:
+    - Si el jugador está adyacente → captura.
+    - Si no → avanza en RUTA_PATRULLA.
+    """
+    adyacentes = casillas_adyacentes(pos_agente, muros=muros)
+
+    # Captura inmediata
+    if pos_jugador in adyacentes:
+        return pos_jugador, idx_patrulla, "PATRULLA"
+
+    # Patrulla normal
+    nueva_pos, nuevo_idx = _mover_patrulla(idx_patrulla, muros)
+    return nueva_pos, nuevo_idx, "PATRULLA"   
