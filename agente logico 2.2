@@ -1,0 +1,147 @@
+from collections import deque
+
+# ------------------------------------------------------------------------------
+# 1. MOTOR DE INFERENCIA LÓGICA
+# ------------------------------------------------------------------------------
+
+def decir(BC, sentencia):
+    """Incorpora un hecho a la BC mediante conjunción."""
+    return lambda m: BC(m) and sentencia(m)
+
+def extender(p, valor, modelo):
+    """Genera un modelo parcial extendido."""
+    nuevo_modelo = modelo.copy()
+    nuevo_modelo[p] = valor
+    return nuevo_modelo
+
+def comprobar_tv(BC, alfa, simbolos, modelo):
+    """Verifica si BC |= alfa mediante tablas de verdad."""
+    if len(simbolos) == 0:
+        if BC(modelo):
+            return alfa(modelo)
+        return True
+
+    p = simbolos[0]
+    resto = simbolos[1:]
+    return (
+        comprobar_tv(BC, alfa, resto, extender(p, True, modelo))
+        and
+        comprobar_tv(BC, alfa, resto, extender(p, False, modelo))
+    )
+
+# ------------------------------------------------------------------------------
+# 2. ENTORNO Y MOVIMIENTO
+# ------------------------------------------------------------------------------
+
+RUTA_PATRULLA = [(8, 9), (9, 9), (9, 8), (8, 8)]
+RADIO_PERSECUCION = 3  # Casillas de distancia Manhattan para iniciar persecución
+
+def casillas_adyacentes(pos, ancho=10, alto=10, muros=None):
+    """Casillas vecinas transitables (1-based)."""
+    if muros is None:
+        muros = set()
+    x, y = pos
+    candidatos = [(x-1, y), (x+1, y), (x, y-1), (x, y+1)]
+    return [
+        (cx, cy) for cx, cy in candidatos
+        if 1 <= cx <= ancho and 1 <= cy <= alto
+        and (cx, cy) not in muros
+    ]
+
+def distancia_manhattan(a, b):
+    return abs(a[0] - b[0]) + abs(a[1] - b[1])
+
+def bfs_siguiente_paso(origen, destino, muros, ancho=10, alto=10):
+    """Devuelve la siguiente casilla en la ruta más corta de origen a destino."""
+    if origen == destino:
+        return destino
+    visitados = {origen}
+    cola = deque([origen])
+    padre = {origen: None}
+
+    while cola:
+        pos = cola.popleft()
+        for vec in casillas_adyacentes(pos, ancho, alto, muros):
+            if vec not in visitados:
+                visitados.add(vec)
+                padre[vec] = pos
+                if vec == destino:
+                    # Reconstruir hacia atrás hasta el primer paso desde origen
+                    while padre[vec] != origen:
+                        vec = padre[vec]
+                    return vec
+                cola.append(vec)
+    return None  # Sin ruta (no alcanzable)
+
+# ------------------------------------------------------------------------------
+# 3. INFERENCIA LÓGICA DE CAPTURA
+# ------------------------------------------------------------------------------
+
+def inferir_posicion_jugador(pos_agente, sensores, muros):
+    """
+    Deduce la posición del jugador usando la BC proposicional.
+    sensores: dict {celda: bool} — solo para casillas adyacentes al agente.
+    Devuelve la celda confirmada o None.
+    """
+    adyacentes = casillas_adyacentes(pos_agente, muros=muros)
+    # Corregido: filtrar solo celdas donde el sensor reportó True
+    detectadas = [c for c in adyacentes if sensores.get(c, False)]
+
+    if not detectadas:
+        return None
+
+    # BC: el jugador está en exactamente una de las celdas detectadas
+    BC = lambda m: True
+    for celda in detectadas:
+        BC = decir(BC, lambda m, c=celda: m[f"J_{c[0]}_{c[1]}"])
+
+    # Restricción: el jugador NO está en las celdas no detectadas
+    no_detectadas = [c for c in adyacentes if c not in detectadas]
+    for celda in no_detectadas:
+        BC = decir(BC, lambda m, c=celda: not m[f"J_{c[0]}_{c[1]}"])
+
+    simbolos = [f"J_{c[0]}_{c[1]}" for c in adyacentes]
+
+    # ASK: ¿BC |= J_celda?
+    for celda in detectadas:
+        alfa = lambda m, c=celda: m[f"J_{c[0]}_{c[1]}"]
+        if comprobar_tv(BC, alfa, simbolos, {}):
+            return celda
+
+    return None
+
+# ------------------------------------------------------------------------------
+# 4. RUTINA DE TURNO DEL AGENTE (NIVEL 3)
+# ------------------------------------------------------------------------------
+
+def turno_agente_nivel3(pos_agente, idx_patrulla, pos_jugador, muros):
+    """
+    Estrategia en 3 fases:
+      1. Captura inmediata (jugador adyacente)
+      2. Persecución (jugador a distancia <= RADIO_PERSECUCION)
+      3. Patrulla (sin amenaza)
+    """
+    adyacentes = casillas_adyacentes(pos_agente, muros=muros)
+
+    # --- Fase 1: Captura directa ---
+    if pos_jugador in adyacentes:
+        return pos_jugador, idx_patrulla
+
+    # --- Fase 2: Persecución (BFS) ---
+    dist = distancia_manhattan(pos_agente, pos_jugador)
+    if dist <= RADIO_PERSECUCION:
+        siguiente = bfs_siguiente_paso(pos_agente, pos_jugador, muros)
+        if siguiente is not None:
+            return siguiente, idx_patrulla
+
+    # --- Fase 3: Patrulla ---
+    siguiente_idx = (idx_patrulla + 1) % len(RUTA_PATRULLA)
+    siguiente_pos = RUTA_PATRULLA[siguiente_idx]
+
+    # Validar que la casilla de patrulla no sea un muro
+    if siguiente_pos in muros:
+        # Reintentar con el siguiente paso de la ruta
+        siguiente_idx = (siguiente_idx + 1) % len(RUTA_PATRULLA)
+        siguiente_pos = RUTA_PATRULLA[siguiente_idx]
+
+    return siguiente_pos, siguiente_idx   
