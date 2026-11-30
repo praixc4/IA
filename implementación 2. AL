@@ -1,0 +1,39 @@
+def turno_agente_nivel3(pos_agente, idx_patrulla, pos_jugador, muros,
+                        estado="PATRULLA"):
+    """
+    Estados:
+      PATRULLA  → avanza en RUTA_PATRULLA. Si dist ≤ 2, reacciona 1 paso y pasa a REGRESO.
+      REGRESO   → navega hacia la casilla de patrulla más cercana. Al llegar, vuelve a PATRULLA.
+    """
+    adyacentes = casillas_adyacentes(pos_agente, muros=muros)
+    dist = distancia_manhattan(pos_agente, pos_jugador)
+
+    # --- Captura inmediata (siempre) ---
+    if pos_jugador in adyacentes:
+        return pos_jugador, idx_patrulla, "PATRULLA"
+
+    if estado == "REGRESO":
+        # Navegar hacia la casilla de patrulla más cercana
+        objetivo = min(RUTA_PATRULLA,
+                       key=lambda p: distancia_manhattan(pos_agente, p))
+        if pos_agente == objetivo:
+            # Llegó a la ruta → reanudar patrulla
+            idx = RUTA_PATRULLA.index(objetivo)
+            return pos_agente, idx, "PATRULLA"
+        siguiente = bfs_siguiente_paso(pos_agente, objetivo, muros)
+        if siguiente is not None:
+            return siguiente, idx_patrulla, "REGRESO"
+        # Bloqueado → forzar a patrulla
+        nueva_pos, nuevo_idx = _mover_patrulla(idx_patrulla, muros)
+        return nueva_pos, nuevo_idx, "PATRULLA"
+
+    # --- estado == "PATRULLA" ---
+    if dist <= 2:
+        # Reacción: 1 paso hacia el jugador, luego REGRESO
+        siguiente = bfs_siguiente_paso(pos_agente, pos_jugador, muros)
+        if siguiente is not None:
+            return siguiente, idx_patrulla, "REGRESO"
+
+    # Patrulla normal
+    nueva_pos, nuevo_idx = _mover_patrulla(idx_patrulla, muros)
+    return nueva_pos, nuevo_idx, "PATRULLA"   
