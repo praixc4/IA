@@ -1,0 +1,156 @@
+import os
+import sys
+from nivel1 import obtener_siguiente_paso_a_estrella, sucesor_fn
+from nivel2 import obtener_movimiento_minimax
+from nivel3 import turno_agente_nivel3
+
+ANCHO, ALTO = 10, 10
+META = (10, 10)
+INICIO = (1, 1)
+
+# --- Colores ANSI ---
+class C:
+    RESET   = "\033[0m"
+    BOLD    = "\033[1m"
+    BG_DARK = "\033[48;5;235m"
+    BG_MURO = "\033[48;5;236m"
+    BG_META = "\033[48;5;42m"
+    BG_JUG  = "\033[48;5;33m"
+    BG_AGE  = "\033[48;5;196m"
+    BG_CAP  = "\033[48;5;201m"
+    FG_W    = "\033[38;5;255m"
+    FG_G    = "\033[38;5;250m"
+    FG_D    = "\033[38;5;245m"
+
+escenarios = {
+    1: {"pos_agente": (8, 10),
+        "muros": {(5,10),(6,9),(3,8),(7,7),(4,6),(6,5),(7,5),
+                  (3,4),(4,4),(7,3),(4,2),(7,2),(4,1)}},
+    2: {"pos_agente": (7, 10),
+        "muros": {(2,9),(3,9),(7,9),(4,8),(7,8),(2,7),(4,7),
+                  (2,6),(6,6),(7,6),(4,5),(1,4),(2,4),(4,4),
+                  (6,4),(7,4),(8,4),(4,3),(2,2),(3,2),(6,2),
+                  (9,2),(6,1)}},
+    3: {"pos_agente": (8, 9),
+        "muros": {(7,10),(7,9),(5,8),(7,7),(4,6),(6,5),
+                  (2,4),(3,4),(6,4),(6,3),(3,2),(4,2)}}
+}
+
+
+def limpiar():
+    os.system("cls" if os.name == "nt" else "clear")
+
+
+def dibujar_tablero(pos_j, pos_a, muros, nivel, turno):
+    """Dibuja el tablero con bordes Unicode y colores ANSI."""
+    # Borde superior
+    print(f"\n{C.FG_D}  ╔{'╤'.join('═' * 3 for _ in range(ANCHO))}╗{C.RESET}")
+
+    for y in range(ALTO, 0, -1):
+        fila = ""
+        for x in range(1, ANCHO + 1):
+            pos = (x, y)
+            if pos == pos_j and pos == pos_a:
+                fila += f"{C.BG_CAP}{C.FG_W} X {C.RESET}"
+            elif pos == pos_j:
+                fila += f"{C.BG_JUG}{C.FG_W} P {C.RESET}"
+            elif pos == pos_a:
+                fila += f"{C.BG_AGE}{C.FG_W} G {C.RESET}"
+            elif pos == META:
+                fila += f"{C.BG_META}{C.FG_W} E {C.RESET}"
+            elif pos in muros:
+                fila += f"{C.BG_MURO}{C.FG_D} ▓ {C.RESET}"
+            else:
+                fila += f"{C.BG_DARK}{C.FG_D} · {C.RESET}"
+        print(f"{C.FG_D}  ║{fila}║{C.RESET}")
+
+    # Borde inferior
+    print(f"{C.FG_D}  ╚{'╧'.join('═' * 3 for _ in range(ANCHO))}╝{C.RESET}")
+
+    # Barra de estado
+    print(f"\n  {C.BOLD}{C.FG_W}  NIVEL {nivel}/3{C.RESET}  "
+          f"  {C.FG_D}Turno {turno}{C.RESET}  "
+          f"  {C.FG_G}[W/A/S/D]{C.RESET}")
+
+
+def obtener_movimiento(pos, muros):
+    while True:
+        key = input(f"  {C.FG_G}→ Mover: {C.RESET}").strip().lower()
+        mov = {'w': (0,1), 's': (0,-1), 'a': (-1,0), 'd': (1,0)}
+        if key in mov:
+            nx, ny = pos[0] + mov[key][0], pos[1] + mov[key][1]
+            if 1 <= nx <= ANCHO and 1 <= ny <= ALTO and (nx, ny) not in muros:
+                return (nx, ny)
+            print(f"  {C.BG_AGE}{C.FG_W}  ✗ Choca{C.RESET}")
+        else:
+            print(f"  {C.FG_D}  Usa W, A, S, D{C.RESET}")
+
+
+def mover_agente(nivel, pos_a, pos_j, muros, idx_pat):
+    problema = {
+        "ancho": ANCHO, "alto": ALTO, "muros": muros,
+        "funcion_sucesora": lambda e: sucesor_fn(e, muros),
+        "costo_accion": lambda e, a, es: 1
+    }
+    if nivel == 1:
+        return obtener_siguiente_paso_a_estrella(problema, pos_a, pos_j), idx_pat
+    elif nivel == 2:
+        return obtener_movimiento_minimax(
+            {"pos_agente": pos_a, "pos_jugador": pos_j},
+            problema, profundidad_max=4
+        ), idx_pat
+    else:
+        pa, idx = turno_agente_nivel3(pos_a, idx_pat, pos_j, muros)
+        return pa, idx
+
+
+def jugar():
+    print(f"\n{C.BOLD}{C.FG_W}  ╔══════════════════════════════════════╗{C.RESET}")
+    print(f"{C.BOLD}{C.FG_W}  ║   ESCAPE DEL LABERINTO — IA-PF      ║{C.RESET}")
+    print(f"{C.BOLD}{C.FG_W}  ╚══════════════════════════════════════╝{C.RESET}\n")
+
+    for nivel in [1, 2, 3]:
+        cfg = escenarios[nivel]
+        pos_j, pos_a = INICIO, cfg["pos_agente"]
+        muros = cfg["muros"]
+        idx_pat = 0
+        turno = 1
+
+        while True:
+            limpiar()
+            dibujar_tablero(pos_j, pos_a, muros, nivel, turno)
+
+            # Turno jugador
+            pos_j = obtener_movimiento(pos_j, muros)
+
+            if pos_j == META:
+                limpiar()
+                dibujar_tablero(pos_j, pos_a, muros, nivel, turno)
+                print(f"\n  {C.BOLD}{C.BG_META}{C.FG_W}  ✓ ¡Nivel {nivel} superado!{C.RESET}\n")
+                break
+
+            if pos_j == pos_a:
+                limpiar()
+                dibujar_tablero(pos_j, pos_a, muros, nivel, turno)
+                print(f"\n  {C.BOLD}{C.BG_AGE}{C.FG_W}  ✗ CAPTURADO — Nivel {nivel}{C.RESET}\n")
+                print(f"  {C.FG_D}  Reinicia desde el Nivel 1.{C.RESET}\n")
+                return
+
+            # Turno agente
+            pos_a, idx_pat = mover_agente(nivel, pos_a, pos_j, muros, idx_pat)
+
+            if pos_a == pos_j:
+                limpiar()
+                dibujar_tablero(pos_j, pos_a, muros, nivel, turno)
+                print(f"\n  {C.BOLD}{C.BG_AGE}{C.FG_W}  ✗ CAPTURADO — Nivel {nivel}{C.RESET}\n")
+                print(f"  {C.FG_D}  Reinicia desde el Nivel 1.{C.RESET}\n")
+                return
+
+            turno += 1
+
+    limpiar()
+    print(f"\n  {C.BOLD}{C.BG_META}{C.FG_W}  ★ ¡VICTORIA TOTAL! 3/3 niveles!{C.RESET}\n")
+
+
+if __name__ == "__main__":
+    jugar()
